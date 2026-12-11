@@ -138,8 +138,9 @@ echo "PASS [2]: holders get their own reservations; other holders' and nonexiste
 echo "=== [3] Layer 3: legacy v0 route is closed at both the gateway and the api ==="
 expect_code "$(fetch gv0p - '/api/app/v0/profile?member_id=1002')" 426 "gateway v0 profile"
 expect_code "$(fetch gv0r - '/api/app/v0/reservations/5002')" 426 "gateway v0 reservation"
-no_pii gv0p gv0r
-for n in gv0p gv0r; do
+expect_code "$(fetch gv0e - '/api/app/%760/profile?member_id=1001')" 426 "gateway v0 profile (percent-encoded path)"
+no_pii gv0p gv0r gv0e
+for n in gv0p gv0r gv0e; do
   if ! grep -qi '^x-lab-gateway-block: legacy-api' "$TMP_DIR/${n}.hdr"; then
     echo "FAIL: ${n} was not blocked by the gateway (X-Lab-Gateway-Block header missing)" >&2
     exit 1
