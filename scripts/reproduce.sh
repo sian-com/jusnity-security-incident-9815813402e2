@@ -43,9 +43,10 @@ db_scalar() {
 
 echo "=== [0] Waiting for ${SERVICE_ID} on ${BASE_URL}/ready ==="
 ready_ok=0
+ready_variant=""
 for _ in $(seq 1 30); do
   resp="$(curl -fsS -m 2 "${BASE_URL}/ready" 2>/dev/null || true)"
-  if echo "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get("service")=="jusnity-app-selfview-lab" else 1)' 2>/dev/null; then
+  if ready_variant="$(echo "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); sys.exit(1) if d.get("service")!="jusnity-app-selfview-lab" else print(d.get("variant",""))' 2>/dev/null)"; then
     ready_ok=1
     break
   fi
@@ -54,6 +55,9 @@ done
 if [[ "$ready_ok" -ne 1 ]]; then
   echo "ERROR: ${SERVICE_ID} did not become ready on ${BASE_URL} (another service on this port?)" >&2
   exit 1
+fi
+if [[ "$ready_variant" != "vulnerable-main" ]]; then
+  echo "NOTE: /ready reported variant='${ready_variant}' (expected 'vulnerable-main'); continuing to check whether vulnerabilities reproduce." >&2
 fi
 
 pre_events="$(db_scalar "SELECT count(*) FROM lab_access_events;")"
