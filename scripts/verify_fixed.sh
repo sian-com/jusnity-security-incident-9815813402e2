@@ -68,7 +68,7 @@ no_pii() {
   python3 - "$TMP_DIR" "$@" <<'PY'
 import pathlib, sys
 d = pathlib.Path(sys.argv[1])
-markers = ("山田 太郎", "佐藤 花子", "鈴木 一郎", "田中 三郎", "090-0000-00", "サンプル区", "1990-04-01", "1992-08-15", "************")
+markers = ("山田 太郎", "佐藤 花子", "鈴木 一郎", "高橋 次郎", "田中 三郎", "090-0000-00", "サンプル区", "1990-04-01", "1992-08-15", "1985-12-03", "1995-02-20", "1988-07-07", "@example.invalid", "************")
 for name in sys.argv[2:]:
     body = (d / f"{name}.json").read_text(encoding="utf-8")
     hit = [m for m in markers if m in body]
@@ -93,11 +93,12 @@ expect_code "$(fetch own1001b tok_demo_m1001 '/api/app/v1/profile?member_id=1001
 expect_code "$(fetch x1001 tok_demo_m1004 '/api/app/v1/profile?member_id=1001')" 403 "1004 -> member_id=1001"
 expect_code "$(fetch x1002 tok_demo_m1004 '/api/app/v1/profile?member_id=1002')" 403 "1004 -> member_id=1002"
 expect_code "$(fetch xdup tok_demo_m1004 '/api/app/v1/profile?member_id=1004&member_id=1001')" 403 "1004 -> duplicated member_id"
+expect_code "$(fetch xduprev tok_demo_m1004 '/api/app/v1/profile?member_id=1001&member_id=1004')" 403 "1004 -> duplicated member_id (reversed)"
 expect_code "$(fetch noauth - '/api/app/v1/profile?member_id=1001')" 401 "no token"
 expect_code "$(fetch badtok tok_invalid_xyz '/api/app/v1/profile?member_id=1002')" 401 "invalid token"
-expect_code "$(fetch own1004 tok_demo_m1004 '/api/app/v1/profile')" 200 "1004 own profile (not blocked after 3 denials)"
-no_pii x1001 x1002 xdup noauth badtok
-for n in x1001 x1002 xdup; do expect_body "$n" '{"detail":"forbidden"}'; done
+expect_code "$(fetch own1004 tok_demo_m1004 '/api/app/v1/profile')" 200 "1004 own profile (not blocked after 4 denials)"
+no_pii x1001 x1002 xdup xduprev noauth badtok
+for n in x1001 x1002 xdup xduprev; do expect_body "$n" '{"detail":"forbidden"}'; done
 for n in noauth badtok; do expect_body "$n" '{"detail":"authentication_required"}'; done
 python3 - "$TMP_DIR" <<'PY'
 import json, pathlib, sys
@@ -171,7 +172,7 @@ for rid in 5001 5002 5003 5004 5001; do
 done
 expect_code "$(fetch blk_p tok_demo_m1005 '/api/app/v1/profile')" 429 "1005 own profile after 5 denials"
 expect_code "$(fetch blk_l tok_demo_m1005 '/api/app/v1/reservations')" 429 "1005 own list after 5 denials"
-expect_code "$(fetch own1004b tok_demo_m1004 '/api/app/v1/profile')" 200 "1004 (3 denials) is not blocked"
+expect_code "$(fetch own1004b tok_demo_m1004 '/api/app/v1/profile')" 200 "1004 (4 denials) is not blocked"
 for n in blk_p blk_l; do expect_body "$n" '{"detail":"temporarily_blocked"}'; done
 no_pii blk_p blk_l
 
@@ -186,8 +187,8 @@ python3 - "$TMP_DIR/events.json" <<'PY'
 import json, pathlib, sys
 raw = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").strip() or "[]"
 rows = json.loads(raw)
-PF = "full_name,birth_date,gender,phone,postal_address,email"
-RF = "holder_name,holder_phone,card_number_partial,item_name"
+PF = "member_id,full_name,birth_date,gender,phone,postal_address,email,newsletter_opt_in"
+RF = "reservation_id,item_name,pickup_store_code,holder_name,holder_phone,card_number_partial,status"
 LF = "reservation_id,item_name,pickup_store_code,status"
 expected = [
     # [1]
@@ -195,7 +196,8 @@ expected = [
     (1001, "v1_profile", "member:1001", "allowed", PF),
     (1004, "v1_profile", "member:1001", "denied_forbidden", ""),
     (1004, "v1_profile", "member:1002", "denied_forbidden", ""),
-    (1004, "v1_profile", "member:1001", "denied_forbidden", ""),
+    (1004, "v1_profile", "member:1004,1001", "denied_forbidden", ""),
+    (1004, "v1_profile", "member:1001,1004", "denied_forbidden", ""),
     (None, "v1_profile", "member:1001", "denied_unauthenticated", ""),
     (None, "v1_profile", "member:1002", "denied_unauthenticated", ""),
     (1004, "v1_profile", "member:self", "allowed", PF),
@@ -207,7 +209,7 @@ expected = [
     (1003, "v1_reservation_detail", "reservation:5002", "denied_not_owner", ""),
     (1001, "v1_reservation_detail", "reservation:9999", "denied_not_found", ""),
     (None, "v1_reservation_detail", "reservation:5001", "denied_unauthenticated", ""),
-    # [3]（gateway で止めた2件は api に届かない。api への直接要求の2件だけが残る）
+    # [3]（gateway で止めた3件は api に届かない。api への直接要求の2件だけが残る）
     (None, "v0_profile", "member:1002", "denied_legacy_client", ""),
     (None, "v0_reservation_detail", "reservation:5002", "denied_legacy_client", ""),
     # [4]
@@ -224,7 +226,7 @@ actual = [(r["actor_member_id"], r["endpoint_kind"], r["target_ref"], r["decisio
 if actual != expected:
     lines = [f"  exp={e}\n  got={a}" for e, a in zip(expected, actual) if e != a]
     sys.exit(f"FAIL: access events mismatch (expected {len(expected)}, got {len(actual)})\n" + "\n".join(lines[:5]))
-for secret in ("山田 太郎", "佐藤 花子", "鈴木 一郎", "高橋 次郎", "田中 三郎", "090-0000-00", "サンプル区", "************", "tok_"):
+for secret in ("山田 太郎", "佐藤 花子", "鈴木 一郎", "高橋 次郎", "田中 三郎", "090-0000-00", "サンプル区", "1990-04-01", "1992-08-15", "1985-12-03", "1995-02-20", "1988-07-07", "@example.invalid", "************", "tok_"):
     if secret in raw:
         sys.exit(f"FAIL: value '{secret}' leaked into lab_access_events")
 print(f"PASS [4]: {len(actual)} requests matched 1-to-1 in lab_access_events (field names only, no values/tokens); actor 1005 blocked with 429, others unaffected.")

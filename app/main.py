@@ -141,21 +141,30 @@ def ready():
 # ---- 層1：本人表示 ----
 
 @app.get("/api/app/v1/profile")
-def v1_profile(member_id: Optional[int] = None, authorization: Optional[str] = Header(default=None)):
+def v1_profile(request: Request, authorization: Optional[str] = Header(default=None)):
     kind = "v1_profile"
-    target = f"member:{member_id}" if member_id is not None else "member:self"
+    raw_ids = request.query_params.getlist("member_id")
+    clean_ids = [v if v.isdigit() and len(v) <= 12 else "invalid" for v in raw_ids[:4]]
+    target = f"member:{','.join(clean_ids)}" if clean_ids else "member:self"
     with get_conn() as conn:
         me, err = gate(conn, authorization, kind, target)
         if err is not None:
             return err
-        if member_id is not None and member_id != me:
+        if len(raw_ids) > 1:
             return deny(conn, me, kind, target, "denied_forbidden", 403, "forbidden")
+        if len(raw_ids) == 1:
+            try:
+                req_id = int(raw_ids[0])
+            except ValueError:
+                return deny(conn, me, kind, target, "denied_forbidden", 403, "forbidden")
+            if req_id != me:
+                return deny(conn, me, kind, target, "denied_forbidden", 403, "forbidden")
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM lab_members WHERE member_id = %s", (me,))
             row = cur.fetchone()
         if row is None:
             return deny(conn, me, kind, target, "denied_not_found", 404, "member_not_found")
-        record_event(conn, me, kind, target, "allowed", PROFILE_FIELDS[1:7])
+        record_event(conn, me, kind, target, "allowed", PROFILE_FIELDS)
     return reply(200, {"profile": to_json(row, PROFILE_FIELDS)})
 
 
@@ -195,7 +204,7 @@ def v1_reservation_detail(reservation_id: int, authorization: Optional[str] = He
         if row["member_id"] != me:
             # 本人以外にも「存在しない」と同じ応答を返し、番号の有無を区別させない
             return deny(conn, me, kind, target, "denied_not_owner", 404, "reservation_not_found")
-        record_event(conn, me, kind, target, "allowed", ("holder_name", "holder_phone", "card_number_partial", "item_name"))
+        record_event(conn, me, kind, target, "allowed", RESERVATION_FIELDS)
     return reply(200, {"reservation": to_json(row, RESERVATION_FIELDS)})
 
 
