@@ -1,4 +1,4 @@
-name: jusnity-lab-d126-main
+name: jusnity-lab-d126-solution
 
 services:
   db:
@@ -19,6 +19,8 @@ services:
     build: ./app
     environment:
       DATABASE_URL: postgresql://lab_app:lab_app_demo_pass_change_me@db:5432/lab_selfview
+      LAB_DENY_THRESHOLD: "5"
+      LAB_DENY_WINDOW_MINUTES: "10"
     depends_on:
       db:
         condition: service_healthy
